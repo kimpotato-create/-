@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>화학 기반 분리배출 안내 챗봇 (최종 올인원 v15 (비닐·과자봉지 인식 강화))</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans KR"', 'Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f0fdf7; }
+        ::-webkit-scrollbar-thumb { background: #a7f3d0; border-radius: 9999px; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        @keyframes fade-in-up {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-up { animation: fade-in-up 0.25s ease-out forwards; }
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+</head>
+<body class="bg-gradient-to-br from-emerald-50 via-teal-50/40 to-white text-slate-800 min-h-[100dvh] h-[100dvh] flex flex-col overflow-hidden antialiased">
+
+    <!-- 상단 헤더 -->
+    <header class="bg-white/95 backdrop-blur-md border-b border-emerald-100 z-20 shadow-sm shrink-0">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shadow-sm shrink-0">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 3h6"></path>
+                        <path d="M10 3v6.343a2 2 0 0 1-.586 1.414l-4.828 4.829A2 2 0 0 0 6 19h12a2 2 0 0 0 1.414-3.414l-4.828-4.829A2 2 0 0 1 14 9.343V3"></path>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-base sm:text-lg font-bold text-emerald-950 truncate">화학 기반 분리배출 안내 챗봇</h1>
+                    <p class="text-[11px] sm:text-xs text-emerald-700 truncate">v15 최종 올인원 · 비닐·과자봉지 라벨 확장 + 캔/금속 + 실시간 카메라 + 22개 그룹</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button
+                    type="button"
+                    onclick="openLiveCamera()"
+                    class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-1.5 active:scale-95"
+                >
+                    <span>🎥</span>
+                    <span class="hidden sm:inline">실시간</span>
+                </button>
+                <button
+                    type="button"
+                    onclick="openPhotoPicker(true)"
+                    class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-1.5 active:scale-95"
+                >
+                    <span>📷</span>
+                    <span>촬영</span>
+                </button>
+                <button
+                    type="button"
+                    onclick="openPhotoPicker(false)"
+                    class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm font-semibold shadow-sm transition flex items-center gap-1.5 active:scale-95"
+                >
+                    <span>🖼️</span>
+                    <span class="hidden sm:inline">갤러리</span>
+                </button>
+                <button
+                    type="button"
+                    onclick="toggleApiModal(true)"
+                    title="AI 비전 키 설정"
+                    class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs sm:text-sm font-semibold transition active:scale-95"
+                >
+                    🔑 <span class="hidden sm:inline">AI 키</span>
+                </button>
+                <button
+                    type="button"
+                    onclick="clearChat()"
+                    title="대화 초기화"
+                    class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-semibold transition active:scale-95"
+                >
+                    🗑️
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 선택형 AI 비전 API 키 모달 (소스코드 하드코딩 없음) -->
+    <div id="apiModal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-emerald-100 max-w-md w-full p-5 space-y-3 animate-fade-in-up">
+            <div class="flex items-center justify-between">
+                <h2 class="text-base font-bold text-emerald-950">🔑 Gemini 비전 AI 설정 (선택)</h2>
+                <button type="button" onclick="toggleApiModal(false)" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+            </div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+                키가 없어도 아래 <strong>품목 확인 카드</strong>와 <strong>22개 그룹 오프라인 DB</strong>로 완벽하게 동작합니다. 실제 AI로 사진 속 물체(책, 캔, 페트병 등)를 자동 인식하고 싶을 때만 본인 키를 입력하세요. (현재 브라우저 세션에만 임시 저장되며 파일에 남지 않습니다.)
+            </p>
+            <input id="apiKeyInput" type="password" placeholder="AIza... 형식의 Gemini API 키 입력" class="w-full border border-emerald-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="clearSavedApiKey()" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">키 지우기</button>
+                <button type="button" onclick="saveApiKey()" class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">저장</button>
+            </div>
+        </div>
+    </div>
+
+
+    
+    <!-- 실시간 카메라 모달 (https:// 또는 localhost 환경에서 동작) -->
+    <div id="liveCamModal" class="hidden fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl border border-emerald-200 max-w-md w-full overflow-hidden animate-fade-in-up">
+            <div class="px-4 py-3 border-b border-emerald-100 flex items-center justify-between">
+                <h2 class="text-sm sm:text-base font-bold text-emerald-950">🎥 실시간 카메라 스캔</h2>
+                <button type="button" onclick="closeLiveCamera()" class="text-slate-400 hover:text-slate-700 text-lg font-bold">✕</button>
+            </div>
+            <div class="p-4 space-y-3">
+                <div class="relative bg-slate-900 rounded-xl overflow-hidden aspect-[4/3] flex items-center justify-center">
+                    <video id="liveVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                    <p id="liveCamError" class="hidden absolute inset-0 bg-slate-900/90 text-white text-xs p-4 flex flex-col items-center justify-center text-center leading-relaxed gap-2"></p>
+                </div>
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    ※ <code>content://</code> 등 로컬 파일로 직접 열면 브라우저 보안상 실시간 카메라가 막힙니다. 막히면 아래 <strong>사진 촬영으로 전환</strong>을 눌러주세요.
+                </p>
+                <div class="flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeLiveCamera(); openPhotoPicker(true);" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">사진 촬영으로 전환</button>
+                    <button type="button" id="captureLiveBtn" onclick="captureLiveFrame()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">지금 스캔·분석</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 숨김 파일 입력 (촬영 / 갤러리 업로드) -->
+    <input id="cameraFileInput" type="file" accept="image/*" capture="environment" class="hidden" />
+    <input id="galleryFileInput" type="file" accept="image/*" class="hidden" />
+
+    <!-- 빠른 예시 버튼 (12개) -->
+    <section class="bg-white/80 border-b border-emerald-100/80 shrink-0">
+        <div class="max-w-4xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <span class="text-xs font-semibold text-emerald-800 shrink-0">추천검색:</span>
+            <button type="button" onclick="sendQuickPrompt('햄버거')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🍔 햄버거</button>
+            <button type="button" onclick="sendQuickPrompt('바나나 껍질')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🍌 바나나 껍질</button>
+            <button type="button" onclick="sendQuickPrompt('컵라면 용기')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🍜 컵라면 용기</button>
+            <button type="button" onclick="sendQuickPrompt('우유팩')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🥛 우유팩</button>
+            <button type="button" onclick="sendQuickPrompt('아이스팩')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🧊 아이스팩</button>
+            <button type="button" onclick="sendQuickPrompt('건전지')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🔋 건전지</button>
+            <button type="button" onclick="sendQuickPrompt('깨진 유리')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🪟 깨진 유리</button>
+            <button type="button" onclick="sendQuickPrompt('과자 봉지')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🍪 과자 봉지</button>
+            <button type="button" onclick="sendQuickPrompt('립밤')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">💄 립밤</button>
+            <button type="button" onclick="sendQuickPrompt('투명 페트병')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">💧 투명 페트병</button>
+            <button type="button" onclick="sendQuickPrompt('영수증')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🧾 영수증</button>
+            <button type="button" onclick="sendQuickPrompt('물티슈')" class="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">🧻 물티슈</button>
+        </div>
+    </section>
+
+    <!-- 채팅 메시지 영역 -->
+    <main id="chatContainer" class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 max-w-4xl w-full mx-auto scroll-smooth">
+        <div class="flex items-start gap-3 animate-fade-in-up">
+            <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shrink-0">🌿</div>
+            <div class="bg-white border border-emerald-100 rounded-2xl rounded-tl-sm p-4 shadow-sm max-w-[88%]">
+                <p class="text-sm font-bold text-emerald-950 mb-1">비닐·과자봉지 포장지 인식까지 보강한 최종 올인원 v15입니다!</p>
+                <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mb-2.5">
+                    <strong>실시간 카메라</strong>(<code>https://</code>·<code>localhost</code> 접속 시), <strong>사진 촬영·갤러리 업로드</strong>, <strong>내장 AI(MobileNet v2)</strong> + <strong>캔·금속 반사광 보조 판별</strong>, <strong>오인식 방지 품목 확인 카드</strong>, <strong>선택형 Gemini AI 키</strong>, <strong>22개 정밀 품목 그룹 &amp; 6개 카테고리 폴백</strong>, <strong>재분류 버튼 8종</strong>, <strong>대화 초기화</strong>를 한 파일에 모두 담았습니다.
+                </p>
+                <p class="text-[11px] text-slate-500">
+                    ※ 확실하지 않은 재질이나 지역별(세종시 등) 세부 수거 기준은 지어내지 않고 <strong>"환경부 분리배출 지침 또는 지자체 기준 확인 필요"</strong>로 안내합니다.
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <!-- 하단 검색창 (항상 노출) -->
+    <footer class="bg-white border-t border-emerald-200 shrink-0 z-20 shadow-[0_-4px_16px_rgba(16,185,129,0.08)]">
+        <form id="chatForm" class="max-w-4xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-2.5">
+            <button
+                type="button"
+                onclick="openPhotoPicker(true)"
+                title="사진 촬영"
+                aria-label="사진 촬영"
+                class="shrink-0 w-11 h-11 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 flex items-center justify-center text-lg active:scale-95"
+            >
+                📷
+            </button>
+            <input
+                id="userInput"
+                type="text"
+                autocomplete="off"
+                placeholder="물건 이름이나 재질 입력 (예: 햄버거, 투명 페트병, 유리병, 컵라면 용기)"
+                class="flex-1 bg-emerald-50/70 focus:bg-white border border-emerald-200 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 rounded-2xl px-4 py-3 text-sm sm:text-base text-slate-800 outline-none transition"
+            />
+            <button
+                id="sendButton"
+                type="submit"
+                class="shrink-0 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-semibold px-5 py-3 rounded-2xl shadow-sm active:scale-95 text-sm"
+            >
+                검색
+            </button>
+        </form>
+    </footer>
+
+    <canvas id="workCanvas" class="hidden"></canvas>
+
+    <script>
+        const chatContainer = document.getElementById('chatContainer');
+        const chatForm = document.getElementById('chatForm');
+        const userInput = document.getElementById('userInput');
+        const sendButton = document.getElementById('sendButton');
+        const cameraFileInput = document.getElementById('cameraFileInput');
+        const galleryFileInput = document.getElementById('galleryFileInput');
+        const workCanvas = document.getElementById('workCanvas');
+
+        function getApiKey() {
+            return (sessionStorage.getItem('gemini_api_key_temp') || '').trim();
+        }
+        function getApiUrl() {
+            const key = getApiKey();
+            return key ? `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}` : '';
+        }
+        window.toggleApiModal = (show) => {
+            const modal = document.getElementById('apiModal');
+            const input = document.getElementById('apiKeyInput');
+            if (show) {
+                input.value = getApiKey();
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        };
+        window.saveApiKey = () => {
+            const val = document.getElementById('apiKeyInput').value.trim();
+            if (val) sessionStorage.setItem('gemini_api_key_temp', val);
+            else sessionStorage.removeItem('gemini_api_key_temp');
+            window.toggleApiModal(false);
+        };
+        window.clearSavedApiKey = () => {
+            sessionStorage.removeItem('gemini_api_key_temp');
+            document.getElementById('apiKeyInput').value = '';
+            window.toggleApiModal(false);
+        };
+
+        const SYSTEM_INSTRUCTION = `
+너는 고등학생과 시민들이 헷갈리는 생활 화학 성분과 플라스틱/생활폐기물 분리배출 방법을 정확하고 쉽게 알려주는 '화학 기반 분리배출 안내 챗봇'이야.
+
+사용자가 물건 이름이나 재질·성분명을 입력하면 반드시 아래의 4가지 항목만 핵심 위주로 깔끔하게 정리해서 답변해 줘.
+
+1. 재질/성분 파악: 해당 물건에 주로 쓰이는 고분자(PET, HDPE, PP, PS 등)나 주요 화학 성분(유기물/무기물/금속 등)
+2. 배출 방법: 일반쓰레기 / 음식물류 / 플라스틱 / 비닐류 / 종이류 / 캔·금속 / 유리 / 전용수거함 등 정확한 분류와 버리기 전 처리법
+3. 화학적 이유(한 줄): 왜 그렇게 버려야 하는지 고등학생 눈높이에서 쉽게 설명
+4. 주의사항: 헷갈리기 쉬운 포인트 1가지
+
+[필수 조건]
+- 확실하지 않은 재질이나 지역별(세종시 등) 세부 수거 기준이 다를 수 있는 경우, 절대 지어내지 말고 반드시 "환경부 분리배출 지침 또는 지자체 기준 확인 필요"라고 표시해 줘.
+- 너무 길지 않게 핵심만 간결하게 작성해 줘.
+- 개인정보를 묻거나 저장하지 마.
+- 다른 인사말이나 사족 없이 4가지 항목의 내용만 정확히 JSON 형식으로 반환해.
+`.trim();
+
+        const RESPONSE_SCHEMA = {
+            type: "OBJECT",
+            properties: {
+                material: { type: "STRING" },
+                disposalMethod: { type: "STRING" },
+                chemicalReason: { type: "STRING" },
+                caution: { type: "STRING" }
+            },
+            required: ["material", "disposalMethod", "chemicalReason", "caution"]
+        };
+
+        // v5 올인원 정밀 지식베이스 (22개 그룹)
+        const LOCAL_KNOWLEDGE = [
+            {
+                keywords: ['햄버거', '버거', '패스트푸드', '감자튀김', '치킨', '피자', '핫도그', '샌드위치', '토스트'],
+                data: {
+                    material: "남은 음식물은 탄수화물·단백질·지방(중성지방)·염분·수분 등 유기물이며, 포장지·박스는 종이·내유 코팅·비닐 복합재질일 수 있음",
+                    disposalMethod: "남은 음식물과 포장지를 분리해 음식물은 음식물류 폐기물 또는 일반쓰레기로, 기름·양념이 스며든 포장지·박스는 일반쓰레기로 배출합니다(세부 기준은 환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "지방(지질)과 염분이 종이 섬유에 스며들거나 코팅층과 섞이면 일반 제지·재활용 공정을 오염시키고 품질을 떨어뜨립니다.",
+                    caution: "음식물과 기름 묻은 종이 포장지·비닐을 한꺼번에 버리지 말고 반드시 따로 분리해 배출하세요."
+                }
+            },
+            {
+                keywords: ['바나나', '바나나껍질', '과일껍질', '귤껍질', '사과껍질', '수박껍질', '참외껍질', '복숭아씨', '양파껍질', '마늘껍질', '파뿌리', '옥수수대'],
+                data: {
+                    material: "천연 유기물(셀룰로오스·헤미셀룰로오스·펙틴 등 식물성 다당류와 수분, 무기질 성분으로 구성)",
+                    disposalMethod: "물기를 최대한 빼고 부드러운 과일 껍질은 음식물류 폐기물로, 질기거나 딱딱한 껍질·씨앗·뿌리는 일반쓰레기로 배출합니다(세부 기준은 환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "식물 세포벽의 셀룰로오스(섬유질)와 수분 함량, 리그닌 같은 단단한 성분의 비율에 따라 분해·사료화 공정 적합성이 달라집니다.",
+                    caution: "양파 껍질, 마늘 껍질, 과일의 큰 씨앗, 파뿌리 등은 동물이 소화하기 어렵고 분쇄기를 망가뜨려 일반쓰레기로 분류되는 경우가 많습니다."
+                }
+            },
+            {
+                keywords: ['달걀껍데기', '계란껍데기', '달걀껍질', '계란껍질', '조개껍데기', '소뼈', '닭뼈', '돼지뼈', '생선가시', '갑각류', '게껍질', '새우껍질'],
+                data: {
+                    material: "탄산칼슘(CaCO₃), 인산칼슘(Ca₃(PO₄)₂), 키틴질 등 단단한 무기질·생체고분자 성분",
+                    disposalMethod: "음식물류 폐기물이 아닌 일반쓰레기(종량제 봉투)로 배출합니다(지역별 차이는 환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "단단한 칼슘 기반 무기 결정은 일반 음식물 분쇄·퇴비화·사료화 공정에서 분해되지 않고 설비 마모를 일으킵니다.",
+                    caution: "음식을 먹고 나온 부산물이라도 뼈·껍데기류는 대부분 음식물 쓰레기가 아닌 일반쓰레기입니다."
+                }
+            },
+            {
+                keywords: ['컵라면', '라면용기', '컵면'],
+                data: {
+                    material: "발포 폴리스티렌(EPS·PS 계열), 폴리프로필렌(PP), 또는 내열·방수 코팅이 된 종이 복합재질",
+                    disposalMethod: "국물·기름기를 깨끗이 비우고 헹군 뒤 재질 표시(PS/PP 등)에 맞춰 플라스틱으로 배출하되, 오염이 지워지지 않거나 코팅 복합재질이면 일반쓰레기로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "붉은 양념의 지용성 색소와 기름기가 고분자 표면 미세 틈에 흡착되거나, 종이·필름이 합지된 복합재질은 재생 시 물성이 급격히 저하됩니다.",
+                    caution: "종이컵 형태라도 안쪽에 폴리에틸렌(PE) 방수 코팅이 되어 있고 오염이 심하면 재활용이 어렵습니다."
+                }
+            },
+            {
+                keywords: ['과자봉지', '라면봉지', '스낵봉지', '커피믹스', '비닐봉지', '지퍼백', '에어캡', '뽁뽁이'],
+                data: {
+                    material: "폴리에틸렌(PE), 폴리프로필렌(PP) 등 다층 필름 또는 알루미늄 증착(Al)이 포함된 복합재질(OTHER)",
+                    disposalMethod: "내용물을 비우고 이물질이 묻었으면 가볍게 씻어 말린 뒤 비닐류로 배출하되, 오염이 심하거나 지자체 기준이 다른 경우 일반쓰레기로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "산소와 빛을 차단하려 여러 고분자 층이나 금속 박막을 겹친 다층 필름은 단일 고분자보다 순도 높은 재생 원료로 되돌리기 어렵습니다.",
+                    caution: "비닐류에 음식물이나 스티커가 많이 붙어 있으면 선별 효율이 떨어지므로 깨끗이 비워서 버려야 합니다."
+                }
+            },
+            {
+                keywords: ['립밤', '립스틱', '화장품', '치약튜브', '선크림', '핸드크림'],
+                data: {
+                    material: "PP·PE·ABS·알루미늄 등 여러 플라스틱·금속 부품과 잔여 왁스·오일·계면활성제가 섞인 복합제품",
+                    disposalMethod: "남은 내용물을 최대한 덜어낸 뒤 분리가 안 되는 소형 복합재질은 일반쓰레기로 배출합니다(세부 기준은 환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "서로 녹는점과 극성이 다른 고분자와 잔여 유분이 함께 녹으면 재활용 수지의 강도와 투명도가 급격히 떨어집니다.",
+                    caution: "겉이 플라스틱처럼 보여도 내부 스프링·금속·이종 재질이 결합된 제품은 플라스틱 수거함으로 보내지 않는 것이 좋습니다."
+                }
+            },
+            {
+                keywords: ['투명페트병', '생수병', '음료수병', '페트병', 'pet'],
+                data: {
+                    material: "폴리에틸렌 테레프탈레이트(PET, 테레프탈산과 에틸렌글리콜의 축합중합 열가소성 고분자)",
+                    disposalMethod: "내용물을 비우고 물로 헹군 뒤 라벨을 떼어내고 찌그러뜨려 뚜껑을 닫아 투명페트병 전용 수거함에 배출합니다.",
+                    chemicalReason: "착색제와 이물질이 없는 무색 PET는 고품질 재생 원료(장섬유·식품용기 등)로 재중합·재가공하기 가장 유리한 구조입니다.",
+                    caution: "유색 페트병이나 일반 플라스틱과 섞이지 않도록 라벨 제거 후 별도 배출하는 것이 핵심입니다."
+                }
+            },
+            {
+                keywords: ['세제통', '샴푸통', '린스통', '바디워시', 'hdpe', '플라스틱통'],
+                data: {
+                    material: "고밀도 폴리에틸렌(HDPE, 에틸렌 단량체가 가지치기가 적게 중합된 선형 고분자) 또는 PP",
+                    disposalMethod: "내용물을 비우고 거품이 안 날 때까지 헹군 뒤 펌프(금속 스프링 포함)·라벨을 분리해 플라스틱류로 배출합니다.",
+                    chemicalReason: "가지가 적은 HDPE 사슬은 촘촘히 배열되어 내화학성과 강도가 높으며, 열가소성 수지라 재가열 성형이 유리합니다.",
+                    caution: "펌프 내부의 금속 스프링은 재활용 설비에 걸리거나 불순물이 되므로 꼭 분리해서 일반쓰레기로 버려야 합니다."
+                }
+            },
+            {
+                keywords: ['스티로폼', 'ps', 'eps', '단열재', '아이스박스'],
+                data: {
+                    material: "폴리스티렌(PS)을 발포시켜 만든 발포 폴리스티렌(EPS, 스티렌 단량체가 중합된 고분자)",
+                    disposalMethod: "테이프·택배 송장·이물질을 모두 떼어내고 깨끗한 흰색 스티로폼 위주로 발포합성수지류에 배출합니다.",
+                    chemicalReason: "열가소성 고분자 PS 내부에 기포를 가둔 구조라 가볍고 단열성이 좋으며, 오염이 없으면 감용·용융 처리가 가능합니다.",
+                    caution: "음식물 국물이 스며든 것이나 색깔이 있는 스티로폼, 건축용 단열재는 일반쓰레기 또는 지자체 기준에 따라 배출합니다."
+                }
+            },
+            {
+                keywords: ['우유팩', '멸균팩', '두유팩', '주스팩', '종이팩'],
+                data: {
+                    material: "천연 펄프(셀룰로오스) + 폴리에틸렌(PE) 방수 코팅(멸균팩은 알루미늄(Al) 박막 층 추가)",
+                    disposalMethod: "내용물을 비우고 물로 헹군 뒤 펼쳐 말려서 일반 폐지가 아닌 종이팩(우유팩/멸균팩) 전용 수거함으로 따로 배출합니다.",
+                    chemicalReason: "종이팩은 고급 천연 펄프로 만들어져 일반 신문지·박스와 섞지 않고 따로 해리·분리하면 화장지 원료 등으로 고품질 재활용이 가능합니다.",
+                    caution: "안쪽이 은색으로 코팅된 멸균팩은 일반 우유팩과 처리 공정이 달라 가능하면 별도로 모아 배출해야 합니다."
+                }
+            },
+            {
+                keywords: ['종이컵', '일회용컵', '테이크아웃컵'],
+                data: {
+                    material: "종이(셀룰로오스) 표면에 폴리에틸렌(PE) 방수 코팅이 된 복합재질",
+                    disposalMethod: "내용물을 비우고 물로 헹군 뒤 압착·포개어 종이팩/종이컵 별도 수거함으로 배출하거나, 오염이 심하면 일반쓰레기로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "PE 코팅막이 물 흡수를 막아주지만, 일반 종이와 섞이면 펄프 해리 과정에서 플라스틱 이물질로 남아 재활용 효율이 떨어집니다.",
+                    caution: "플라스틱 뚜껑(PS/PP 등)과 컵홀더(골판지)는 재질이 다르므로 꼭 분리해서 배출해야 합니다."
+                }
+            },
+            {
+                keywords: ['영수증', '감열지', '대기표', '은행순번표', '비스페놀'],
+                data: {
+                    material: "감열지(종이 표면에 열을 받으면 발색하는 현색제·증감제 등 화학 코팅이 된 특수지)",
+                    disposalMethod: "일반 종이류 재활용에 섞지 말고 일반쓰레기로 배출합니다.",
+                    chemicalReason: "열에 의해 색이 변하는 화학 발색 코팅층이 일반 제지 공정의 탈묵·펄프화 과정에서 이물질로 작용합니다.",
+                    caution: "종이처럼 보여도 일반 복사용지·신문지와 달리 특수 코팅지이므로 종이류에 버리지 마세요."
+                }
+            },
+            {
+                keywords: ['택배박스', '종이박스', '골판지', '신문지', '책', '노트'],
+                data: {
+                    material: "천연 펄프 및 재생 펄프(셀룰로오스 섬유)",
+                    disposalMethod: "테이프·운송장 스티커·철핀 등 이물질을 모두 제거하고 펼쳐 납작하게 묶어 종이류로 배출합니다.",
+                    chemicalReason: "접착제·비닐 테이프 같은 합성 고분자 이물질이 섞이지 않아야 물에 풀어 재생 펄프로 되돌리기 수월합니다.",
+                    caution: "운송장 스티커가 붙은 채로 버리면 접착 성분 때문에 재생지 품질이 떨어집니다."
+                }
+            },
+            {
+                keywords: ['아이스팩', '보냉팩'],
+                data: {
+                    material: "젤 형태는 고흡수성 수지(SAP, 가교된 폴리아크릴산나트륨 등 합성 고분자) + 비닐 외피, 물 형태는 물(H₂O) + 비닐 외피",
+                    disposalMethod: "물 아이스팩은 물은 하수구에 버리고 외피는 비닐류로 배출합니다. 젤(SAP) 아이스팩은 통째로 일반쓰레기(종량제 봉투)로 버리거나 전용 수거함을 이용합니다.",
+                    chemicalReason: "고흡수성 수지(SAP)는 물 분자를 그물 구조 안에 붙잡아 부풀어 오르는 성질이 있어 하수구에 버리면 배관을 막고 미세플라스틱 문제를 일으킵니다.",
+                    caution: "젤형 아이스팩 내용물은 절대 변기나 싱크대에 뜯어서 버리면 안 됩니다."
+                }
+            },
+            {
+                keywords: ['건전지', '배터리', '보조배터리', '리튬이온'],
+                data: {
+                    material: "아연·망간·리튬·코발트 등 중금속 및 전해질(유기용매·알칼리 물질)이 밀봉된 화학전지",
+                    disposalMethod: "일반쓰레기와 섞지 말고 아파트·학교·주민센터 등의 폐건전지 전용 수거함에 배출합니다.",
+                    chemicalReason: "전지가 파손되면 내부 중금속·전해질이 유출되어 토양·수질을 오염시키고, 특히 리튬이온 전지는 충격 시 열폭주·화재 위험이 있습니다.",
+                    caution: "부풀어 오른 보조배터리(스웰링 현상)는 누르거나 뜯지 말고 지자체 수거 기준(환경부 분리배출 지침 또는 지자체 기준 확인 필요)에 따라 안전하게 배출하세요."
+                }
+            },
+            {
+                keywords: ['형광등', '전구', 'led전구', '백열전구'],
+                data: {
+                    material: "유리관, 금속 전극, 형광체, 그리고 형광등 내부에는 소량의 수은(Hg) 증기 포함(백열·LED는 수은 없음)",
+                    disposalMethod: "깨지지 않게 주의하여 형광등은 전용 수거함에, 백열전구·깨진 형광등은 불연성 폐기물(마대) 등으로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "형광등 내부의 수은은 독성 중금속으로, 깨져서 대기나 토양으로 퍼지면 환경·인체 위해성이 큽니다.",
+                    caution: "LED 전구나 백열전구는 일반 유리병 재활용이 아니라 종량제/불연성 기준을 확인해 버려야 합니다."
+                }
+            },
+            {
+                keywords: ['깨진유리', '내열유리', '거울', '도자기', '사기그릇', '머그컵', '화분'],
+                data: {
+                    material: "규산염(SiO₂) 기반 유리·세라믹(내열유리는 붕규산 유리, 거울은 은/알루미늄 반사막 코팅)",
+                    disposalMethod: "유리병 재활용함에 넣지 말고 신문지 등에 싸서 불연성 폐기물(특수규격 마대) 또는 지자체 기준에 따라 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "일반 음료용 소다석회 유리와 내열유리·도자기는 녹는점과 화학 조성이 달라 섞어 녹이면 불량품이 됩니다.",
+                    caution: "날카로운 파편은 수거원 안전을 위해 신문지·박스로 감싸 '깨진 유리 주의'를 적어 배출하세요."
+                }
+            },
+            {
+                keywords: ['유리병', '소주병', '맥주병', '음료수유리병', '잼병'],
+                data: {
+                    material: "소다석회 유리(이산화규소 SiO₂, 탄산나트륨 Na₂CO₃, 탄산칼슘 CaCO₃ 등을 용융해 만든 비결정성 무기 고체)",
+                    disposalMethod: "내용물을 비우고 물로 헹군 뒤 금속·플라스틱 뚜껑을 분리해 깨지지 않게 유리병류 수거함에 배출합니다.",
+                    chemicalReason: "깨끗한 소다석회 유리는 화학적 변질이 적어 다시 녹여 병으로 만드는 무한에 가까운 재활용이 가능합니다.",
+                    caution: "소주병·맥주병 등 빈용기 보증금 대상 병은 마트에 반납하면 보증금을 돌려받을 수 있습니다."
+                }
+            },
+            {
+                keywords: ['알루미늄캔', '음료수캔', '참치캔', '철캔', '부탄가스', '스프레이', '헤어스프레이'],
+                data: {
+                    material: "알루미늄(Al) 합금 또는 주석 도금 철(Fe) 등 금속 재질",
+                    disposalMethod: "내용물을 비우고 물로 헹궈 캔·고철류로 배출하되, 부탄가스·스프레이 캔은 환기가 잘 되는 야외에서 잔여 가스를 완전히 제거하고 배출합니다.",
+                    chemicalReason: "금속은 결정 구조의 손상 없이 용융·정련해 재활용하기 유리하며, 가연성 가스가 남은 캔은 압축 과정에서 스파크·폭발 위험이 있습니다.",
+                    caution: "담배꽁초나 이물질을 캔 안에 넣지 말고, 가스 캔 구멍 뚫기 여부는 지자체 안전 기준(환경부 분리배출 지침 또는 지자체 기준 확인 필요)을 확인하세요."
+                }
+            },
+            {
+                keywords: ['물티슈', '휴지', '티슈', '기저귀', '생리대', '화장솜', '마스크'],
+                data: {
+                    material: "폴리에스터(PET)·폴리프로필렌(PP) 등 합성 부직포(물티슈·마스크) 또는 오염된 셀룰로오스(휴지)",
+                    disposalMethod: "재활용(종이류·플라스틱류)이 불가능하므로 모두 일반쓰레기(종량제 봉투)로 배출합니다.",
+                    chemicalReason: "물티슈는 젖어도 찢어지지 않게 합성 고분자 섬유로 만들어져 물에 풀리지 않고, 변기를 막거나 미세플라스틱의 원인이 됩니다.",
+                    caution: "변기나 음식물 쓰레기통에 절대 버리지 말고 종량제 봉투에 담아 버려야 합니다."
+                }
+            },
+            {
+                keywords: ['칫솔', '볼펜', '샤프', '빨대', '우산', '장난감', '옷걸이'],
+                data: {
+                    material: "PP·PE·ABS 등 플라스틱과 금속·고무·나일론 모가 섞인 소형 복합제품",
+                    disposalMethod: "분리가 불가능한 소형 복합재질은 일반쓰레기로 배출합니다(우산은 뼈대 고철과 천·손잡이 분리 가능 시 분리, 환경부 분리배출 지침 또는 지자체 기준 확인 필요).",
+                    chemicalReason: "크기가 너무 작거나 여러 고분자·금속이 맞물려 있으면 자동 선별 라인에서 걸러지지 않고 재활용 품질을 떨어뜨립니다.",
+                    caution: "플라스틱으로 만들어졌더라도 재질 표시가 없거나 복합재질이면 일반쓰레기로 버리는 것이 원칙입니다."
+                }
+            },
+            {
+                keywords: ['폐의약품', '알약', '시럽약', '연고', '항생제'],
+                data: {
+                    material: "유효 약리 성분(유기화합물, 항생물질 등) 및 포장재(PTP 알루미늄·플라스틱 블리스터)",
+                    disposalMethod: "약국·보건소·주민센터 등에 설치된 폐의약품 전용 수거함에 배출합니다.",
+                    chemicalReason: "항생제·호르몬제 등이 하수구나 매립지로 흘러 들어가면 생태계 교란과 항생제 내성균 발생을 유발할 수 있습니다.",
+                    caution: "남은 약을 변기나 싱크대에 절대 흘려보내지 마세요."
+                }
+            }
+        ];
+
+        // v5 카테고리 기반 스마트 폴백 키워드 (6개)
+        const CATEGORY_FALLBACKS = [
+            {
+                name: "음식물·유기물 계열",
+                keywords: ['음식', '과일', '채소', '야채', '껍질', '밥', '국', '반찬', '국물', '면', '빵', '떡', '과자', '사탕', '초콜릿', '젤리', '고기', '돼지', '소고기', '생선', '샐러드', '케이크', '디저트', '커피찌꺼기', '찻잎', '김치', '국수', '우동', '파스타'],
+                data: (q) => ({
+                    material: `"${q}"는 탄수화물·단백질·지방·섬유질·수분 등 천연 유기물 성분 비중이 큰 식품류입니다(포장재 포함 시 재질 별도 확인).`,
+                    disposalMethod: `포장재가 있다면 먼저 분리한 뒤 물기를 빼서 음식물류 폐기물 또는 일반쓰레기로 배출하세요(세부 기준은 환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                    chemicalReason: `유기물의 수분·유분·염분 함량과 섬유질의 단단함에 따라 사료·퇴비화 처리 공정 적합성이 달라집니다.`,
+                    caution: `양념이나 기름이 많이 묻은 포장재는 종이류/비닐류로 재활용하지 말고 일반쓰레기로 분리해야 합니다.`
+                })
+            },
+            {
+                name: "플라스틱·고분자 계열",
+                keywords: ['플라스틱', '용기', '컵', '병', '통', '뚜껑', '케이스', '바구니', 'pe', 'pp', 'ps', 'pvc', 'abs', 'ldpe', 'hdpe', 'pet', 'other'],
+                data: (q) => ({
+                    material: `"${q}"는 PET·HDPE·LDPE·PP·PS·PVC 등 합성 고분자(플라스틱) 소재로 추정됩니다(정확한 재질은 제품 마크 확인 필요).`,
+                    disposalMethod: `내용물과 이물질을 깨끗이 비우고 헹군 뒤 라벨을 제거해 플라스틱류로 배출하되, 복합재질(OTHER)이나 오염이 심하면 일반쓰레기로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                    chemicalReason: `열가소성 고분자는 같은 종류끼리 모아야 녹여 재가공할 때 원하는 물성을 유지할 수 있습니다.`,
+                    caution: `제품 바닥이나 옆면의 재질 표시(삼각형 마크)와 오염 여부를 꼭 함께 확인하세요.`
+                })
+            },
+            {
+                name: "비닐·필름 계열",
+                keywords: ['비닐', '봉지', '봉투', '포장', '필름', '랩', '파우치', '팩'],
+                data: (q) => ({
+                    material: `"${q}"는 LDPE·PE·PP 등의 단일 또는 다층 필름, 혹은 알루미늄 증착 복합재질일 가능성이 높습니다.`,
+                    disposalMethod: `내용물을 비우고 이물질을 닦아 비닐류로 배출하되, 오염이 지워지지 않으면 일반쓰레기로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                    chemicalReason: `얇은 고분자 필름은 음식물 오염이나 접착제가 붙으면 선별·세척 공정에서 효율이 크게 떨어집니다.`,
+                    caution: `비닐 포장재에 붙은 택배 송장·테이프는 떼어낸 뒤 배출해야 합니다.`
+                })
+            },
+            {
+                name: "종이류 계열",
+                keywords: ['종이', '박스', '상자', '봉투', '포스터', '전단지', '카드', '엽서', '신문', '수첩', '잡지', '포장지'],
+                data: (q) => ({
+                    material: `"${q}"는 천연/재생 셀룰로오스 섬유(펄프) 기반이며, 코팅(PE)이나 특수 처리 여부를 확인해야 합니다.`,
+                    disposalMethod: `테이프·스티커·철핀 등 이물질을 제거해 종이류로 배출하되, 방수 코팅·감열지·기름 오염이 심한 경우 일반쓰레기로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                    chemicalReason: `물과 섞어 다시 펄프로 만드는 과정에서 비닐 코팅이나 유분은 섬유 결합을 방해해 재생지 품질을 떨어뜨립니다.`,
+                    caution: `물에 잘 젖지 않는 반짝이는 코팅지나 기름 묻은 종이는 일반 종이류와 섞지 않는 것이 좋습니다.`
+                })
+            },
+            {
+                name: "금속·캔 계열",
+                keywords: ['캔', '금속', '고철', '알루미늄', '철', '호일', '포일', '냄비', '프라이팬', '수저', '젓가락', '가위', '칼'],
+                data: (q) => ({
+                    material: `"${q}"는 철(Fe)·알루미늄(Al)·스테인리스 등 금속 재질로 추정됩니다(손잡이 등 타 재질 결합 가능).`,
+                    disposalMethod: `내용물과 이물질을 제거해 캔·고철류로 배출하되, 다른 재질이 크게 붙어 있으면 분리 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                    chemicalReason: `금속 원자는 결정 구조를 유지하며 녹여 다시 주조할 수 있어 재활용 가치가 매우 높습니다.`,
+                    caution: `날카로운 칼·가위 등은 신문지로 감싸 안전하게 배출하고, 가스캔은 반드시 가스를 완전히 비워야 합니다.`
+                })
+            },
+            {
+                name: "의류·섬유 계열",
+                keywords: ['옷', '의류', '양말', '속옷', '수건', '이불', '베개', '커튼', '카펫', '가방', '신발', '모자'],
+                data: (q) => ({
+                    material: `"${q}"는 면(셀룰로오스)·양모(단백질) 등 천연 섬유 또는 폴리에스터(PET)·나일론 등 합성 섬유 소재입니다.`,
+                    disposalMethod: `깨끗한 의류·신발·가방은 의류수거함에 배출하고, 오염되거나 훼손된 섬유·이불·속옷·양말 등은 일반쓰레기(종량제)로 배출합니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                    chemicalReason: `여러 종류의 천연·합성 섬유가 섞인 혼방 직물은 화학적으로 분리해 재방사하기 어렵습니다.`,
+                    caution: `이불·베개·쿠션·방석 등 솜이 든 제품은 보통 의류수거함 수거 대상이 아닙니다.`
+                })
+            }
+        ];
+
+        function buildFallbackAnswer(query) {
+            const normalized = query.replace(/\s+/g, '').toLowerCase();
+            const lower = query.toLowerCase();
+
+            // 1단계: 정밀 지식베이스 검색
+            const exact = LOCAL_KNOWLEDGE.find(item =>
+                item.keywords.some(kw => {
+                    const nkw = kw.replace(/\s+/g, '').toLowerCase();
+                    return normalized.includes(nkw) || lower.includes(kw.toLowerCase());
+                })
+            );
+            if (exact) return exact.data;
+
+            // 2단계: 카테고리 스마트 폴백 검색
+            const cat = CATEGORY_FALLBACKS.find(c =>
+                c.keywords.some(kw => normalized.includes(kw.replace(/\s+/g, '').toLowerCase()))
+            );
+            if (cat) return cat.data(query);
+
+            // 3단계: 최종 일반 안전 안내 (지어내기 방지)
+            return {
+                material: `"${query}"의 정확한 재질·화학 성분은 제품 제조 사양과 구성 부위에 따라 달라 임의로 단정할 수 없습니다(환경부 분리배출 지침 또는 지자체 기준 확인 필요).`,
+                disposalMethod: `제품의 분리배출 표시 마크와 오염 여부를 먼저 확인한 뒤 배출하되, 재질이 불분명하거나 복합재질이면 환경부 분리배출 지침 또는 지자체 기준 확인 필요합니다.`,
+                chemicalReason: `물질의 화학적 구조(합성 고분자·유기물·금속·무기질)와 이물질 오염 여부에 따라 재활용 가능성과 처리 공정이 달라집니다.`,
+                caution: `확실하지 않은 품목은 임의로 재활용함에 넣기보다 환경부 분리배출 지침 또는 지자체 기준 확인 필요합니다.`
+            };
+        }
+
+        let isBusy = false;
+
+        function escapeHTML(str) {
+            return String(str)
+                .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+
+        function scrollToBottom() {
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        function appendUserMessage(text, imgDataUrl = null) {
+            const div = document.createElement('div');
+            div.className = 'flex justify-end animate-fade-in-up';
+            div.innerHTML = `
+                <div class="max-w-[82%] bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-2xl rounded-tr-sm px-4 py-3 shadow-sm space-y-2">
+                    ${imgDataUrl ? `<img src="${imgDataUrl}" alt="업로드 사진" class="w-44 rounded-xl border border-white/30">` : ''}
+                    <p class="text-sm whitespace-pre-wrap">${escapeHTML(text)}</p>
+                </div>
+            `;
+            chatContainer.appendChild(div);
+            scrollToBottom();
+        }
+
+        function appendBotCard(title, data, badgeText = '화학·분리배출 가이드') {
+            const div = document.createElement('div');
+            div.className = 'flex items-start gap-3 animate-fade-in-up';
+            div.innerHTML = `
+                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shrink-0">🧪</div>
+                <div class="w-full max-w-[88%] bg-white border border-emerald-100 rounded-2xl rounded-tl-sm p-4 shadow-sm space-y-2.5">
+                    <div class="flex items-center justify-between border-b border-emerald-100 pb-2">
+                        <h2 class="text-sm sm:text-base font-bold text-emerald-950">${escapeHTML(title)}</h2>
+                        <span class="text-[11px] bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">${escapeHTML(badgeText)}</span>
+                    </div>
+                    <div class="bg-emerald-50/70 rounded-xl p-2.5 text-xs sm:text-sm"><strong>1. 재질/성분 파악:</strong> ${escapeHTML(data.material)}</div>
+                    <div class="bg-teal-50/70 rounded-xl p-2.5 text-xs sm:text-sm"><strong>2. 배출 방법:</strong> ${escapeHTML(data.disposalMethod)}</div>
+                    <div class="bg-cyan-50/70 rounded-xl p-2.5 text-xs sm:text-sm"><strong>3. 화학적 이유 (한 줄):</strong> ${escapeHTML(data.chemicalReason)}</div>
+                    <div class="bg-amber-50/80 rounded-xl p-2.5 text-xs sm:text-sm"><strong>4. 주의사항:</strong> ${escapeHTML(data.caution)}</div>
+                    <div class="pt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span class="text-slate-500">다른 품목인가요?</span>
+                        <button type="button" onclick="sendQuickPrompt('알루미늄캔')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">🥫 캔</button>
+                        <button type="button" onclick="sendQuickPrompt('투명페트병')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">💧 페트병</button>
+                        <button type="button" onclick="sendQuickPrompt('유리병')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">🫙 유리병</button>
+                        <button type="button" onclick="sendQuickPrompt('컵라면')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">🍜 컵라면</button>
+                        <button type="button" onclick="sendQuickPrompt('과자봉지')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">🍪 비닐</button>
+                        <button type="button" onclick="sendQuickPrompt('택배박스')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">📦 종이</button>
+                        <button type="button" onclick="sendQuickPrompt('햄버거')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">🍔 음식물</button>
+                        <button type="button" onclick="sendQuickPrompt('건전지')" class="px-2 py-0.5 rounded-full bg-slate-100 hover:bg-emerald-100 text-slate-700 font-medium">🔋 건전지</button>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(div);
+            scrollToBottom();
+        }
+
+
+        function appendPhotoConfirmCard(imgDataUrl) {
+            const div = document.createElement('div');
+            div.className = 'flex items-start gap-3 animate-fade-in-up';
+            div.innerHTML = `
+                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shrink-0">📷</div>
+                <div class="w-full max-w-[88%] bg-white border border-emerald-100 rounded-2xl rounded-tl-sm p-4 shadow-sm space-y-3">
+                    <div class="flex items-center justify-between border-b border-emerald-100 pb-2">
+                        <h2 class="text-sm sm:text-base font-bold text-emerald-950">사진이 올라왔어요! 어떤 물건인가요?</h2>
+                        <span class="text-[11px] bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">오인식 방지 모드</span>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-3 items-start">
+                        <img src="${imgDataUrl}" alt="업로드 사진" class="w-28 h-28 object-cover rounded-xl border border-emerald-200 shrink-0" />
+                        <div class="space-y-2 text-xs text-slate-600 leading-relaxed">
+                            <p>현재 <strong>오프라인(API 키 없음)</strong> 상태라 밝기·색상만으로 물체를 단정하지 않습니다. (흰 종이 책이 페트병으로 잘못 인식되는 문제를 방지합니다.)</p>
+                            <p>아래 버튼을 누르거나 하단 검색창에 물건 이름을 입력해 주세요. (배경에 캔이 함께 보이면 <strong>캔·금속</strong>도 따로 확인해 보세요.) 상단 <strong>🔑 AI 키</strong>에 키를 넣으면 자동 인식으로 동작합니다.</p>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5 text-xs">
+                        <button type="button" onclick="sendQuickPrompt('책')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">📚 책·종이</button>
+                        <button type="button" onclick="sendQuickPrompt('투명페트병')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">💧 투명 페트병</button>
+                        <button type="button" onclick="sendQuickPrompt('알루미늄캔')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🥫 캔·금속</button>
+                        <button type="button" onclick="sendQuickPrompt('유리병')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🫙 유리병</button>
+                        <button type="button" onclick="sendQuickPrompt('컵라면')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🍜 컵라면 용기</button>
+                        <button type="button" onclick="sendQuickPrompt('과자봉지')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🍪 과자 봉지</button>
+                        <button type="button" onclick="sendQuickPrompt('우유팩')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🥛 우유팩</button>
+                        <button type="button" onclick="sendQuickPrompt('햄버거')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🍔 음식물</button>
+                        <button type="button" onclick="sendQuickPrompt('건전지')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🔋 건전지</button>
+                        <button type="button" onclick="sendQuickPrompt('아이스팩')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🧊 아이스팩</button>
+                        <button type="button" onclick="sendQuickPrompt('물티슈')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🧻 물티슈</button>
+                        <button type="button" onclick="sendQuickPrompt('영수증')" class="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-medium">🧾 영수증</button>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(div);
+            scrollToBottom();
+        }
+
+        function estimateImageLabel(imgEl) {
+            const maxSide = 320;
+            const ratio = Math.min(maxSide / imgEl.naturalWidth, maxSide / imgEl.naturalHeight, 1);
+            workCanvas.width = Math.max(1, Math.round(imgEl.naturalWidth * ratio));
+            workCanvas.height = Math.max(1, Math.round(imgEl.naturalHeight * ratio));
+            const ctx = workCanvas.getContext('2d');
+            ctx.drawImage(imgEl, 0, 0, workCanvas.width, workCanvas.height);
+
+            const w = workCanvas.width, h = workCanvas.height;
+            const x0 = Math.floor(w * 0.2), y0 = Math.floor(h * 0.2);
+            const cw = Math.max(1, Math.floor(w * 0.6)), ch = Math.max(1, Math.floor(h * 0.6));
+            const data = ctx.getImageData(x0, y0, cw, ch).data;
+
+            let bright = 0, veryBright = 0, dark = 0, total = 0;
+            let rSum = 0, gSum = 0, bSum = 0, satSum = 0;
+            for (let i = 0; i < data.length; i += 16) {
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                const maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+                if (lum > 205) bright++;
+                if (lum > 238) veryBright++;
+                if (lum < 65) dark++;
+                satSum += (maxC - minC);
+                rSum += r; gSum += g; bSum += b;
+                total++;
+            }
+            const spec = bright / Math.max(total, 1);
+            const clip = veryBright / Math.max(total, 1);
+            const darkRatio = dark / Math.max(total, 1);
+            const avgSat = satSum / Math.max(total, 1);
+            const rAvg = rSum / total, gAvg = gSum / total, bAvg = bSum / total;
+            const neutral = Math.abs(rAvg - gAvg) < 22 && Math.abs(gAvg - bAvg) < 22;
+
+            // 캔/금속은 반사광(spec)이 강하더라도 회색조/어두운 영역과 밝은 하이라이트가 공존하는 경우가 많음
+            if (neutral && avgSat < 34 && (spec > 0.12 || (rAvg > 95 && rAvg < 215)) && darkRatio > 0.04) {
+                return '알루미늄캔';
+            }
+            if (neutral && avgSat < 26 && rAvg > 125 && clip < 0.12) {
+                return '알루미늄캔';
+            }
+            if (spec > 0.22 && avgSat >= 26) {
+                return '투명 페트병 / 유리병 후보';
+            }
+            if (rAvg > gAvg + 35 && rAvg > bAvg + 25) {
+                return '음식물·포장재 후보';
+            }
+            if (neutral && rAvg > 130) {
+                return '캔·금속 / 흰색 용기 후보';
+            }
+            return '플라스틱·복합재질 후보';
+        }
+
+
+        let localModel = null;
+        let modelLoading = false;
+
+        async function getLocalModel() {
+            if (localModel) return localModel;
+            if (modelLoading) return null;
+            if (typeof mobilenet === 'undefined') return null;
+            modelLoading = true;
+            try {
+                localModel = await mobilenet.load({ version: 2, alpha: 1.0 });
+                return localModel;
+            } catch (e) {
+                return null;
+            } finally {
+                modelLoading = false;
+            }
+        }
+
+        function mapMobilenetToKorean(predictions, imgEl = null) {
+            const topRaw = predictions && predictions.length ? predictions[0].className : '감지 불가';
+            const prob = predictions && predictions.length ? Math.round(predictions[0].probability * 100) : 0;
+            const joined = predictions && predictions.length ? predictions.map(p => p.className.toLowerCase()).join(' | ') : '';
+
+            // 캔/금속 계열을 먼저 체크 (ImageNet은 음료캔을 pop bottle/beer bottle/shaker/drum 등으로 부르기도 함)
+            const canHints = ['can', 'tin', 'spray', 'aerosol', 'aluminum', 'soda can', 'beer glass', 'cocktail shaker', 'saltshaker', 'drum', 'thimble', 'lighter', 'torch', 'spotlight', 'stove', 'toaster', 'microwave', 'pot', 'caldron', 'measuring cup', 'pitcher', 'water jug'];
+            const isMetallicFallback = imgEl ? (estimateImageLabel(imgEl) === '알루미늄캔') : false;
+
+            const mapRules = [
+                { match: ['packet', 'bag', 'pouch', 'wrapper', 'foil', 'plastic bag', 'zipper', 'candy', 'chocolate bar', 'snack', 'chip', 'ice cream', 'popsicle', 'pillow', 'cushion', 'quilt', 'sleeping bag', 'shower curtain', 'raincoat', 'poncho'], label: '과자봉지' },
+                { match: ['can', 'tin', 'spray', 'aerosol', 'aluminum', 'soda can', 'cocktail shaker', 'saltshaker', 'drum', 'lighter', 'torch', 'spotlight', 'stove', 'toaster', 'microwave', 'pot', 'caldron'], label: '알루미늄캔' },
+                { match: ['carton', 'milk', 'box', 'cardboard'], label: '우유팩' },
+                { match: ['water bottle', 'plastic bottle', 'pop bottle', 'soda bottle', 'bottle'], label: isMetallicFallback ? '알루미늄캔' : '투명페트병' },
+                { match: ['beer bottle', 'wine bottle', 'jar', 'glass', 'goblet'], label: '유리병' },
+                { match: ['cup', 'mug', 'espresso', 'coffee'], label: '종이컵' },
+                { match: ['banana'], label: '바나나껍질' },
+                { match: ['burger', 'cheeseburger', 'pizza', 'sandwich', 'hotdog', 'french fries', 'food', 'plate', 'burrito', 'taco'], label: '햄버거' },
+                { match: ['battery', 'cell'], label: '건전지' },
+                { match: ['ramen', 'noodle', 'soup bowl', 'bowl'], label: '컵라면' },
+                { match: ['lipstick', 'lotion', 'perfume', 'sunscreen', 'tube'], label: '립밤' },
+                { match: ['tissue', 'napkin', 'paper towel', 'mask'], label: '물티슈' },
+                { match: ['umbrella', 'toothbrush', 'pen', 'ballpoint'], label: '칫솔' },
+                { match: ['book', 'binder', 'notebook', 'comic', 'magazine', 'newspaper', 'envelope', 'menu', 'paper'], label: '책' }
+            ];
+            for (const rule of mapRules) {
+                if (rule.match.some(k => joined.includes(k))) {
+                    return { label: rule.label, topRaw, prob };
+                }
+            }
+            if (isMetallicFallback) {
+                return { label: '알루미늄캔', topRaw: `${topRaw} + 금속반사`, prob };
+            }
+            return { label: null, topRaw, prob };
+        }
+
+        function appendLoadingBubble(text) {
+            const div = document.createElement('div');
+            div.className = 'flex items-start gap-3 animate-fade-in-up';
+            div.id = 'tempLoadingBubble';
+            div.innerHTML = `
+                <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shrink-0">🤖</div>
+                <div class="bg-white border border-emerald-100 rounded-2xl rounded-tl-sm px-4 py-3 shadow-sm text-xs sm:text-sm text-slate-600">
+                    ${escapeHTML(text)}
+                </div>
+            `;
+            chatContainer.appendChild(div);
+            scrollToBottom();
+            return div;
+        }
+
+        async function handleSendMessage(text, imgDataUrl = null) {
+            const query = (text || '').trim();
+            if (!query && !imgDataUrl) return;
+            if (isBusy) return;
+            isBusy = true;
+            sendButton.disabled = true;
+
+            const displayQuery = query || '업로드 사진 물체';
+            appendUserMessage(displayQuery, imgDataUrl);
+            userInput.value = '';
+
+            try {
+                let parsed = null;
+                if (getApiKey()) {
+                    const parts = imgDataUrl
+                        ? [
+                            { text: `${query ? query + ' - ' : ''}이 사진 속 물체의 재질/성분과 분리배출 방법을 JSON(material, disposalMethod, chemicalReason, caution)으로 답해줘.` },
+                            { inlineData: { mimeType: 'image/jpeg', data: imgDataUrl.split(',')[1] } }
+                          ]
+                        : [{ text: query }];
+
+                    const payload = {
+                        contents: [{ parts }],
+                        systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: RESPONSE_SCHEMA
+                        }
+                    };
+                    const res = await fetch(getApiUrl(), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const json = await res.json();
+                    const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    parsed = raw ? JSON.parse(raw) : null;
+                }
+                appendBotCard(
+                    displayQuery,
+                    parsed || buildFallbackAnswer(displayQuery),
+                    parsed ? '비전·텍스트 AI 분석' : (imgDataUrl ? '사진 추정 가이드' : '화학·분리배출 가이드')
+                );
+            } catch (e) {
+                appendBotCard(displayQuery, buildFallbackAnswer(displayQuery), '오프라인 폴백');
+            } finally {
+                isBusy = false;
+                sendButton.disabled = false;
+            }
+        }
+
+        function handleFileSelected(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = () => {
+                    const maxSide = 720;
+                    const ratio = Math.min(maxSide / img.naturalWidth, maxSide / img.naturalHeight, 1);
+                    workCanvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
+                    workCanvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
+                    const ctx = workCanvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, workCanvas.width, workCanvas.height);
+                    const resizedUrl = workCanvas.toDataURL('image/jpeg', 0.78);
+                    const customText = userInput.value.trim();
+                    if (getApiKey()) {
+                        handleSendMessage(customText || '사진 속 물체 분석', resizedUrl);
+                    } else if (customText) {
+                        handleSendMessage(customText, resizedUrl);
+                    } else {
+                        appendUserMessage('📷 사진 업로드', resizedUrl);
+                        const loadingEl = appendLoadingBubble('내장 AI(MobileNet)로 사진 속 물체를 분석 중입니다... (첫 실행 시 모델 로딩에 몇 초 걸릴 수 있어요)');
+                        (async () => {
+                            try {
+                                const model = await getLocalModel();
+                                if (model) {
+                                    const preds = await model.classify(img, 5);
+                                    const mapped = mapMobilenetToKorean(preds, img);
+                                    if (loadingEl) loadingEl.remove();
+                                    if (mapped && mapped.label) {
+                                        appendBotCard(
+                                            `${mapped.label} (내장 AI: ${mapped.topRaw} · ${mapped.prob}%)`,
+                                            buildFallbackAnswer(mapped.label),
+                                            '브라우저 내장 AI'
+                                        );
+                                        return;
+                                    }
+                                    appendPhotoConfirmCard(resizedUrl);
+                                    const lastCard = chatContainer.lastElementChild;
+                                    if (lastCard && mapped) {
+                                        const note = document.createElement('p');
+                                        note.className = 'text-[11px] text-slate-500 mt-2';
+                                        note.textContent = `AI 참고 감지: ${mapped.topRaw} (${mapped.prob}%)`;
+                                        lastCard.querySelector('.space-y-2')?.appendChild(note);
+                                    }
+                                    return;
+                                }
+                            } catch (err) {
+                                // fall through to confirm card
+                            }
+                            if (loadingEl) loadingEl.remove();
+                            if (estimateImageLabel(img) === '알루미늄캔') {
+                                appendBotCard(
+                                    '알루미늄캔 (금속·반사광 보조 판별)',
+                                    buildFallbackAnswer('알루미늄캔'),
+                                    '오프라인 보조 판별'
+                                );
+                                return;
+                            }
+                            appendPhotoConfirmCard(resizedUrl);
+                        })();
+                    }
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+
+        let liveStream = null;
+
+        window.openLiveCamera = async () => {
+            const modal = document.getElementById('liveCamModal');
+            const video = document.getElementById('liveVideo');
+            const errBox = document.getElementById('liveCamError');
+            const capBtn = document.getElementById('captureLiveBtn');
+            modal.classList.remove('hidden');
+            errBox.classList.add('hidden');
+            capBtn.disabled = false;
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                errBox.innerHTML = '이 환경에서는 실시간 카메라(getUserMedia)를 사용할 수 없습니다.<br/>Netlify/GitHub Pages(https://)로 열거나<br/><strong>사진 촬영</strong> 버튼을 이용해 주세요.';
+                errBox.classList.remove('hidden');
+                capBtn.disabled = true;
+                return;
+            }
+            try {
+                liveStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: 'environment' } },
+                    audio: false
+                });
+                video.srcObject = liveStream;
+            } catch (e) {
+                errBox.innerHTML = '카메라 권한이 거부되었거나 로컬 파일 보안으로 차단되었습니다.<br/>브라우저 카메라 권한을 확인하거나 <strong>사진 촬영</strong>을 이용해 주세요.';
+                errBox.classList.remove('hidden');
+                capBtn.disabled = true;
+            }
+        };
+
+        window.closeLiveCamera = () => {
+            const modal = document.getElementById('liveCamModal');
+            const video = document.getElementById('liveVideo');
+            if (liveStream) {
+                liveStream.getTracks().forEach(t => t.stop());
+                liveStream = null;
+            }
+            if (video) video.srcObject = null;
+            modal.classList.add('hidden');
+        };
+
+        window.captureLiveFrame = () => {
+            const video = document.getElementById('liveVideo');
+            if (!video || !video.videoWidth) return;
+            const maxSide = 720;
+            const ratio = Math.min(maxSide / video.videoWidth, maxSide / video.videoHeight, 1);
+            workCanvas.width = Math.max(1, Math.round(video.videoWidth * ratio));
+            workCanvas.height = Math.max(1, Math.round(video.videoHeight * ratio));
+            const ctx = workCanvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, workCanvas.width, workCanvas.height);
+            const resizedUrl = workCanvas.toDataURL('image/jpeg', 0.78);
+            window.closeLiveCamera();
+
+            const img = new Image();
+            img.onload = () => {
+                if (getApiKey()) {
+                    handleSendMessage('실시간 카메라 스캔 분석', resizedUrl);
+                } else {
+                    appendUserMessage('🎥 실시간 카메라 스캔', resizedUrl);
+                    const loadingEl = appendLoadingBubble('내장 AI(MobileNet)로 스캔한 물체를 분석 중입니다...');
+                    (async () => {
+                        try {
+                            const model = await getLocalModel();
+                            if (model) {
+                                const preds = await model.classify(img, 5);
+                                const mapped = mapMobilenetToKorean(preds, img);
+                                if (loadingEl) loadingEl.remove();
+                                if (mapped && mapped.label) {
+                                    appendBotCard(
+                                        `${mapped.label} (내장 AI: ${mapped.topRaw} · ${mapped.prob}%)`,
+                                        buildFallbackAnswer(mapped.label),
+                                        '실시간 내장 AI'
+                                    );
+                                    return;
+                                }
+                                appendPhotoConfirmCard(resizedUrl);
+                                const lastCard = chatContainer.lastElementChild;
+                                if (lastCard && mapped) {
+                                    const note = document.createElement('p');
+                                    note.className = 'text-[11px] text-slate-500 mt-2';
+                                    note.textContent = `AI 참고 감지: ${mapped.topRaw} (${mapped.prob}%)`;
+                                    lastCard.querySelector('.space-y-2')?.appendChild(note);
+                                }
+                                return;
+                            }
+                        } catch (err) {}
+                        if (loadingEl) loadingEl.remove();
+                        if (estimateImageLabel(img) === '알루미늄캔') {
+                            appendBotCard('알루미늄캔 (금속·반사광 보조 판별)', buildFallbackAnswer('알루미늄캔'), '오프라인 보조 판별');
+                            return;
+                        }
+                        appendPhotoConfirmCard(resizedUrl);
+                    })();
+                }
+            };
+            img.src = resizedUrl;
+        };
+
+        window.openPhotoPicker = (useCamera) => {
+            const input = useCamera ? cameraFileInput : galleryFileInput;
+            input.value = '';
+            input.click();
+        };
+
+        cameraFileInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
+        galleryFileInput.addEventListener('change', (e) => handleFileSelected(e.target.files?.[0]));
+
+        window.sendQuickPrompt = (kw) => {
+            userInput.value = kw;
+            handleSendMessage(kw);
+        };
+
+
+        const INITIAL_WELCOME_HTML = chatContainer.innerHTML;
+        window.clearChat = () => {
+            chatContainer.innerHTML = INITIAL_WELCOME_HTML;
+            userInput.value = '';
+            scrollToBottom();
+        };
+
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleSendMessage(userInput.value);
+        });
+    </script>
+</body>
+</html>
